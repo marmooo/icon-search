@@ -672,7 +672,7 @@ function setCollectionsTable(arr) {
 // --- config ---
 // Point iconDB at your set-based icon database root
 // (must serve collections.json, tags.json, tags/{tag}.txt, json/{set}/{style}.json)
-const iconDB = "https://icon-db.pages.dev";
+const iconDB = "/icon-db";
 
 const searchParams = new Proxy(new URLSearchParams(location.search), {
   get: (params, prop) => params.get(prop),
