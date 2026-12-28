@@ -20,12 +20,6 @@
           : saved === "0" ? "light"
           : (prefersDark ? "dark" : "light");
         document.documentElement.setAttribute("data-bs-theme", theme);
-        // Mono icons are black (currentColor in an <img>); without the
-        // invert filter they disappear on a dark background. Start
-        // filtered whenever the initial theme is dark.
-        if (theme === "dark") {
-          document.documentElement.setAttribute("data-filter", "true");
-        }
       })();
     </script>
     <!-- Global site tag (gtag.js) - Google Analytics -->
@@ -59,10 +53,8 @@
         cursor: pointer;
       }
       #details { height:400px; }
-      html[data-bs-theme="dark"][data-filter="true"] .favicon { filter: invert(1) hue-rotate(180deg); }
-      html[data-filter="true"] #toggleDarkMode { filter: invert(1) hue-rotate(180deg); }
-      html[data-filter="true"] #result { filter: invert(1) hue-rotate(180deg); }
-      html[data-filter="true"] #selectedIcon > img { filter: invert(1) hue-rotate(180deg); }
+      html[data-bs-theme="dark"] .favicon { filter: invert(1) hue-rotate(180deg); }
+      html[data-bs-theme="dark"] #toggleDarkMode { filter: invert(1) hue-rotate(180deg); }
     </style>
     <script data-ad-client="ca-pub-6459713332128733" async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js"></script>
   </head>

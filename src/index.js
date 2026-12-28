@@ -10,20 +10,31 @@ import autocompleter from "https://cdn.jsdelivr.net/npm/autocompleter@10.1.0/+es
  *   json/{set}/{style}.json   # [ [svg, "tags"], ... ]
  */
 
+function isDarkTheme() {
+  return document.documentElement.getAttribute("data-bs-theme") === "dark";
+}
+
 function toggleDarkMode() {
-  const html = document.documentElement;
-  const isDark = localStorage.getItem("darkMode") == 1;
-  const isFiltered = html.getAttribute("data-filter") === "true";
-  if (isDark && isFiltered) {
-    html.setAttribute("data-filter", "false");
-    return;
-  }
-  const nextDark = !isDark;
+  const nextDark = !isDarkTheme();
   localStorage.setItem("darkMode", nextDark ? 1 : 0);
-  html.setAttribute("data-bs-theme", nextDark ? "dark" : "light");
-  if (nextDark) {
-    html.setAttribute("data-filter", "true");
-  }
+  document.documentElement.setAttribute(
+    "data-bs-theme",
+    nextDark ? "dark" : "light",
+  );
+  // Mono icons are currentColor in the DB; re-render so the preview
+  // color follows the theme (see themedSvg).
+  if (searchResults.length) redrawIcons(pagingFrom, pagingTo);
+}
+
+/**
+ * Preview SVG for the current theme. Icons are <img> data URIs, where
+ * currentColor does not inherit the page color (it defaults to black),
+ * so substitute white in dark mode. Multi-color icons have no
+ * currentColor paint and are shown as-is; copy/download keep the
+ * original currentColor SVG.
+ */
+function themedSvg(svgText) {
+  return isDarkTheme() ? svgText.replace(/currentColor/gi, "#fff") : svgText;
 }
 
 function initSuggest(input, tags, callback) {
@@ -290,7 +301,8 @@ function getPreviewIcon(icon, pos) {
     showIconSetDetails(iconTags, iconSetName);
     showIconDetails(img);
   };
-  img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svgText);
+  img.src = "data:image/svg+xml;charset=utf-8," +
+    encodeURIComponent(themedSvg(svgText));
   img.dataset.pos = pos;
   return img;
 }
