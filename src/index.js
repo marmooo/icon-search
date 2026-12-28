@@ -70,8 +70,132 @@ function initCollections() {
 
 /** Sanitize tag for URL path (must match build/index.js tagToFilename). */
 function tagToFilename(tag) {
-  if (/^[a-z0-9][a-z0-9._+-]*$/i.test(tag)) return tag;
+  // Allow leading @ for style tags (@color.txt, @filled.txt, ...)
+  if (/^@?[a-z0-9][a-z0-9._+-]*$/i.test(tag)) return tag;
   return encodeURIComponent(tag);
+}
+
+/**
+ * Style filtering (@color / @filled / @duotone / @outline).
+ * The four canonical names are groups, because sets name the same visual
+ * style differently. Any other @<style> is the exact style bucket.
+ * Keep in sync with icon-crawler build/lib/tags.js (STYLE_GROUPS).
+ */
+const STYLE_GROUPS = {
+  color: ["color", "branded"],
+  filled: ["filled", "solid"],
+  duotone: [
+    "duotone",
+    "twotone",
+    "duotone-bold",
+    "duotone-regular",
+    "duotone-thin",
+    "sharp-duotone",
+    "sharp-twotone",
+  ],
+  outline: [
+    "outline",
+    "line",
+    "regular",
+    "light",
+    "thin",
+    "stroke",
+    "stroke-rounded",
+    "stroke-sharp",
+    "sharp-stroke",
+    "outline-bold",
+    "outline-regular",
+    "outline-thin",
+    "sharp",
+    "rounded",
+    "blackline",
+  ],
+};
+const STYLE_ALIASES = {
+  fill: "filled",
+  outlined: "outline",
+  twotone: "duotone",
+  "two-tone": "duotone",
+};
+
+/** "color.2" -> "color" */
+function baseStyleName(style) {
+  return String(style ?? "").trim().toLowerCase().replace(/\.\d+$/, "");
+}
+
+/** "@twotone" / "fill" -> canonical group or exact style name, else null. */
+function styleQueryName(tag) {
+  if (typeof tag !== "string" || !tag.startsWith("@") || tag.length < 2) {
+    return null;
+  }
+  const name = tag.slice(1).toLowerCase();
+  if (STYLE_ALIASES[name]) return STYLE_ALIASES[name];
+  if (STYLE_GROUPS[name]) return name;
+  // exact style bucket present in sets.json (@solid, @line, @light, ...)
+  for (const meta of setsMetaById.values()) {
+    for (const style of Object.keys(meta.styles || {})) {
+      if (baseStyleName(style) === name) return name;
+    }
+  }
+  return null;
+}
+
+function isStyleQuery(tag) {
+  return styleQueryName(tag) !== null;
+}
+
+/** Does an icon style bucket match a style query name? */
+function styleMatches(style, queryName) {
+  const base = baseStyleName(style);
+  if (!base || !queryName) return false;
+  if (STYLE_GROUPS[queryName]) return STYLE_GROUPS[queryName].includes(base);
+  return base === queryName;
+}
+
+/** All @style suggestions: canonical groups + exact styles in sets.json. */
+function styleTags() {
+  const tags = new Set(Object.keys(STYLE_GROUPS).map((g) => "@" + g));
+  for (const meta of setsMetaById.values()) {
+    for (const style of Object.keys(meta.styles || {})) {
+      tags.add("@" + baseStyleName(style));
+    }
+  }
+  return [...tags];
+}
+
+/**
+ * Style filter suggestions for the current results only: exact styles
+ * present in the results, plus a canonical group (@color/@filled/
+ * @duotone/@outline) only when some result actually belongs to it.
+ * Suggesting every style in the DB would offer e.g. @duotone while
+ * browsing @material-symbols, which has no duotone icons.
+ */
+function presentStyleTags(icons) {
+  const present = new Set();
+  for (const icon of icons) {
+    const base = baseStyleName(icon[3]);
+    if (base) present.add(base);
+  }
+  const tags = new Set([...present].map((style) => "@" + style));
+  for (const [group, members] of Object.entries(STYLE_GROUPS)) {
+    if (members.some((member) => present.has(member))) {
+      tags.add("@" + group);
+    }
+  }
+  return [...tags];
+}
+
+/** Filter-box match: "@filled" matches by style, other text by tags. */
+function matchesFilter(icon, filterText) {
+  if (!filterText) return true;
+  if (filterText.startsWith("@")) {
+    const name = styleQueryName(filterText) ||
+      STYLE_ALIASES[filterText.slice(1).toLowerCase()] ||
+      filterText.slice(1).toLowerCase();
+    // icon[3] is the style bucket; older tuples may not have it
+    return styleMatches(icon[3], name);
+  }
+  return icon[1].includes(filterText);
 }
 
 /** Autocomplete list only — small. */
@@ -79,11 +203,13 @@ function initSearchTags() {
   return fetch(`${iconDB}/tags.json`)
     .then((response) => response.json())
     .then((tags) => {
-      // Suggest @set-id for whole-set browse (not stored in tags/*.txt)
+      // Suggest @set-id for whole-set browse and @style for style
+      // browse/filter (@color, @filled, @duotone, @outline, ...)
       const setTags = [...setsMetaById.keys()].map((id) => "@" + id);
-      const all = [...new Set([...tags, ...setTags])].sort((a, b) =>
-        a.localeCompare(b)
-      );
+      const all = [...new Set([...tags, ...setTags, ...styleTags()])].sort((
+        a,
+        b,
+      ) => a.localeCompare(b));
       searchTags = new Set(all);
       const searchText = document.getElementById("searchText");
       if (searchSuggest) searchSuggest.destroy();
@@ -215,8 +341,7 @@ function redrawIcons(from, to) {
   if (filterText !== "") {
     let count = 0;
     for (let i = 0; i < searchResults.length; i++) {
-      const tags = searchResults[i][1];
-      if (!tags.includes(filterText)) continue;
+      if (!matchesFilter(searchResults[i], filterText)) continue;
       count += 1;
       if (from <= count && count <= to) {
         const svg = getPreviewIcon(searchResults[i], i);
@@ -303,9 +428,17 @@ function initFilterTags() {
       filterTags.add(tag);
     });
   });
+  // Style filters (@color, @filled, @duotone, @outline, @<style>)
+  // narrow the current results by style bucket. Only styles that
+  // exist in these results are suggested.
+  for (const tag of presentStyleTags(searchResults)) filterTags.add(tag);
   const filterText = document.getElementById("filterText");
   if (filterSuggest) filterSuggest.destroy();
-  filterSuggest = initSuggest(filterText, [...filterTags], filterResults);
+  filterSuggest = initSuggest(
+    filterText,
+    [...filterTags].sort((a, b) => a.localeCompare(b)),
+    filterResults,
+  );
 }
 
 /** Parse "bootstrap-icons/outline#12-12" */
@@ -387,11 +520,11 @@ async function fetchRangeIcons(set, style, from, to) {
 }
 
 /**
- * Resolve refs for a tag into icon tuples: [svg, tagsString, displaySetName]
+ * Resolve refs for a tag, drawing each batch as it arrives.
+ * Icon tuple: [svg, tagsString, displaySetName, style]
  * Ref: set/style#byteFrom-byteTo
  */
 async function resolveRefs(refs) {
-  const icons = [];
   for (const ref of refs) {
     const p = parseRef(ref);
     if (!p) {
@@ -406,12 +539,16 @@ async function resolveRefs(refs) {
       console.warn("range parse failed", ref, e);
       continue;
     }
+    const batch = [];
     for (const row of rows) {
       if (!row || !row[0]) continue;
-      icons.push([row[0], row[1] || "", displayName]);
+      batch.push([row[0], row[1] || "", displayName, baseStyleName(p.style)]);
+    }
+    if (batch.length) {
+      drawIcons(batch);
+      await new Promise((r) => requestAnimationFrame(r));
     }
   }
-  return icons;
 }
 
 /** Load sets.json — lists style / style.N parts and icon counts per set. */
@@ -465,13 +602,37 @@ async function loadRarePack(part) {
   return obj;
 }
 
+const STYLE_ORDER = [
+  "default",
+  "outline",
+  "line",
+  "regular",
+  "light",
+  "thin",
+  "filled",
+  "solid",
+  "duotone",
+  "twotone",
+  "color",
+];
+
 function stylePartsForSet(setId) {
   const meta = setsMetaById.get(setId);
   if (!meta || !meta.styles) return [];
-  // natural order: color.1, color.2, ... then outline, filled, ...
-  return Object.keys(meta.styles).sort((a, b) =>
-    a.localeCompare(b, undefined, { numeric: true, sensitivity: "base" })
-  );
+  // Primary style first (outline before duotone, etc.), parts in
+  // numeric order within a style: outline, filled, duotone, color.1...
+  const rank = (style) => {
+    const i = STYLE_ORDER.indexOf(baseStyleName(style));
+    return i === -1 ? STYLE_ORDER.length : i;
+  };
+  return Object.keys(meta.styles).sort((a, b) => {
+    const d = rank(a) - rank(b);
+    if (d !== 0) return d;
+    return a.localeCompare(b, undefined, {
+      numeric: true,
+      sensitivity: "base",
+    });
+  });
 }
 
 /**
@@ -515,7 +676,7 @@ async function fetchSetIconsProgressive(setId) {
     const batch = [];
     for (const row of rows) {
       if (!row) continue;
-      batch.push([row[0], row[1] || "", displayName]);
+      batch.push([row[0], row[1] || "", displayName, baseStyleName(style)]);
     }
     // Append + paint current page as soon as this part is ready
     drawIcons(batch);
@@ -524,14 +685,51 @@ async function fetchSetIconsProgressive(setId) {
   }
 }
 
+/**
+ * Browse by style (@color, @filled, @duotone, @outline, @<style>).
+ * Prefer the synthetic style tag index (tags/@filled.txt, written by
+ * icon-crawler build/index.js); fall back to sets.json so filtering
+ * also works against an icon-db built before style tags existed.
+ */
+async function fetchStyleIcons(tag) {
+  const name = styleQueryName(tag);
+  if (!name) return;
+  const refs = await loadTagRefs("@" + name);
+  if (refs.length) {
+    await resolveRefs(refs);
+    return;
+  }
+  for (const [setId, meta] of setsMetaById) {
+    const displayName = setIdToName.get(setId) || setId;
+    for (const style of stylePartsForSet(setId)) {
+      if (!styleMatches(style, name)) continue;
+      if (!meta.styles[style]) continue;
+      const rows = await loadFullStyleFile(setId, style);
+      if (!rows.length) continue;
+      const batch = [];
+      for (const row of rows) {
+        if (!row) continue;
+        batch.push([row[0], row[1] || "", displayName, baseStyleName(style)]);
+      }
+      drawIcons(batch);
+      await new Promise((r) => requestAnimationFrame(r));
+    }
+  }
+}
+
 async function fetchIcons(tag) {
   try {
-    if (isSetQuery(tag)) {
+    if (isStyleQuery(tag)) {
+      await fetchStyleIcons(tag);
+    } else if (isSetQuery(tag)) {
       await fetchSetIconsProgressive(setIdFromQuery(tag));
     } else {
       const refs = await loadTagRefs(tag);
-      const icons = await resolveRefs(refs);
-      drawIcons(icons);
+      await resolveRefs(refs);
+    }
+    if (!searchResults.length) {
+      // e.g. a set that exists in sets.json but was built with 0 icons
+      document.getElementById("noTags").classList.remove("invisible");
     }
   } catch (e) {
     console.error(e);
@@ -562,7 +760,7 @@ function searchIcons() {
   document.getElementById("loading").classList.remove("d-none");
   document.getElementById("pagination").classList.add("d-none");
   const knownSet = isSetQuery(tag) && setsMetaById.has(setIdFromQuery(tag));
-  if (!searchTags.has(tag) && !knownSet) {
+  if (!searchTags.has(tag) && !knownSet && !isStyleQuery(tag)) {
     document.getElementById("noTags").classList.remove("invisible");
     document.getElementById("loading").classList.add("d-none");
     return;
@@ -583,8 +781,7 @@ function filterIcons(tag) {
   history.replaceState(null, null, url);
   let count = 0;
   for (let i = 0; i < searchResults.length; i++) {
-    const tags = searchResults[i][1];
-    if (!tags.includes(tag)) continue;
+    if (!matchesFilter(searchResults[i], tag)) continue;
     const icon = searchResults[i];
     const svg = getPreviewIcon(icon, i);
     pendingSVGs.push(svg);
@@ -694,7 +891,7 @@ const tagRefCache = new Map();
 let searchTags = new Set();
 /** @type {Set<string>} */
 let filterTags = new Set();
-/** @type {Array<[string, string, string]>} [svg, tags, setName] */
+/** @type {Array<[string, string, string, string]>} [svg, tags, setName, style] */
 let searchResults = [];
 let pagingFrom = 0;
 let pagingTo = 300;
