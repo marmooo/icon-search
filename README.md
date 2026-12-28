@@ -1,7 +1,7 @@
 # icon-search
 
-[Icon Search](https://marmooo.github.io/icon-search/). 190+ icon sets with
-330,000+ icons.
+[Icon Search](https://marmooo.github.io/icon-search/). 200+ icon sets with
+500,000+ icons.
 
 ## Installation
 
