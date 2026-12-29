@@ -912,6 +912,17 @@ function setCollectionsPanel() {
   const arr = Array.from(collections);
   setRecentlyCollections(arr);
   setCollectionsTable(arr);
+  // Proper set name, but clicking inserts the @ token into the search
+  // box (and searches), teaching the notation like the quick chips.
+  document.getElementById("collections").onclick = (event) => {
+    const query = event.target.dataset?.query;
+    if (!query) return;
+    event.preventDefault();
+    Offcanvas.getOrCreateInstance(
+      document.getElementById("collections"),
+    ).hide();
+    searchQuery(query);
+  };
 }
 
 function setRecentlyCollections(arr) {
@@ -919,7 +930,7 @@ function setRecentlyCollections(arr) {
   arr.reverse().slice(0, 3).forEach(([name, iconSet]) => {
     html += `
       <tr>
-        <td><a href="?q=@${setIdFromName(name)}">@${setIdFromName(name)}</a>
+        <td><a href="#" data-query="@${setIdFromName(name)}">${name}</a>
           <a class="ps-1" href="${iconSet.homepage}" target="_blank" rel="noopener" title="${name} homepage">↗</a></td>
         <td><a class="ps-1" href="${iconSet.licenseUrl}">${iconSet.license}</a></td>
       </tr>
@@ -934,7 +945,7 @@ function setCollectionsTable(arr) {
   arr.sort().forEach(([name, iconSet]) => {
     html += `
       <tr>
-        <td><a href="?q=@${setIdFromName(name)}">@${setIdFromName(name)}</a>
+        <td><a href="#" data-query="@${setIdFromName(name)}">${name}</a>
           <a class="ps-1" href="${iconSet.homepage}" target="_blank" rel="noopener" title="${name} homepage">↗</a></td>
         <td><a class="ps-1" href="${iconSet.licenseUrl}">${iconSet.license}</a></td>
       </tr>
