@@ -844,6 +844,70 @@ function downloadSVG() {
   document.body.removeChild(a);
 }
 
+/**
+ * Quick chips under the search box: the @ notation is invisible to
+ * first-time users, so show a few style groups and popular sets as
+ * buttons. Clicking fills the search box with the @ token and searches,
+ * which teaches the notation by example. All 206 sets live in the
+ * Collections panel (📦), whose names link to the same @ search.
+ */
+const QUICK_STYLES = ["filled", "outline", "duotone", "color"];
+const QUICK_SETS = [
+  "material-symbols",
+  "font-awesome",
+  "lucide",
+  "tabler-icons",
+  "phosphor-icons",
+  "heroicons",
+  "simple-icons",
+  "bootstrap-icons",
+];
+
+function formatCount(n) {
+  return n >= 1000 ? `${Math.round(n / 100) / 10}k` : String(n);
+}
+
+function searchQuery(query) {
+  document.getElementById("searchText").value = query;
+  searchIcons();
+}
+
+function setQuickChips() {
+  const container = document.getElementById("quickChips");
+  if (!container) return;
+  const styleCounts = {};
+  for (const meta of setsMetaById.values()) {
+    for (const [style, count] of Object.entries(meta.styles ?? {})) {
+      const base = baseStyleName(style);
+      const group = Object.keys(STYLE_GROUPS).find((g) =>
+        STYLE_GROUPS[g].includes(base)
+      );
+      if (group) styleCounts[group] = (styleCounts[group] ?? 0) + count;
+    }
+  }
+  const chips = [];
+  for (const style of QUICK_STYLES) {
+    chips.push([`@${style}`, styleCounts[style] ?? 0]);
+  }
+  for (const setId of QUICK_SETS) {
+    const meta = setsMetaById.get(setId);
+    if (!meta) continue;
+    const total = Object.values(meta.styles ?? {}).reduce(
+      (a, b) => a + b,
+      0,
+    );
+    chips.push([`@${setId}`, total]);
+  }
+  container.replaceChildren(...chips.map(([query, count]) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "btn btn-sm btn-outline-secondary m-1";
+    button.textContent = count ? `${query} · ${formatCount(count)}` : query;
+    button.onclick = () => searchQuery(query);
+    return button;
+  }));
+}
+
 function setCollectionsPanel() {
   const arr = Array.from(collections);
   setRecentlyCollections(arr);
@@ -855,7 +919,8 @@ function setRecentlyCollections(arr) {
   arr.reverse().slice(0, 3).forEach(([name, iconSet]) => {
     html += `
       <tr>
-        <td><a href="${iconSet.homepage}">${name}</a></td>
+        <td><a href="?q=@${setIdFromName(name)}">@${setIdFromName(name)}</a>
+          <a class="ps-1" href="${iconSet.homepage}" target="_blank" rel="noopener" title="${name} homepage">↗</a></td>
         <td><a class="ps-1" href="${iconSet.licenseUrl}">${iconSet.license}</a></td>
       </tr>
     `;
@@ -869,7 +934,8 @@ function setCollectionsTable(arr) {
   arr.sort().forEach(([name, iconSet]) => {
     html += `
       <tr>
-        <td><a href="${iconSet.homepage}">${name}</a></td>
+        <td><a href="?q=@${setIdFromName(name)}">@${setIdFromName(name)}</a>
+          <a class="ps-1" href="${iconSet.homepage}" target="_blank" rel="noopener" title="${name} homepage">↗</a></td>
         <td><a class="ps-1" href="${iconSet.licenseUrl}">${iconSet.license}</a></td>
       </tr>
     `;
@@ -924,6 +990,7 @@ Promise.all([
   initSetsMeta(),
   initRareMap(),
 ]).then(() => initSearchTags()).then(() => {
+  setQuickChips();
   const tag = searchParams.q;
   if (tag) {
     document.getElementById("searchText").value = tag;
