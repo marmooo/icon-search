@@ -53,6 +53,37 @@
         cursor: pointer;
       }
       #details { height:400px; }
+      /* Wrapped chips, counts in title only: 2 rows on desktop,
+         3 on phones; min-height reserved so nothing shifts. */
+      #quickChips {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.25rem;
+        min-height: calc(2 * 1.75rem + 0.25rem);
+      }
+      @media (max-width: 576px) {
+        #quickChips { min-height: calc(3 * 1.75rem + 2 * 0.25rem); }
+      }
+      #quickChips button {
+        height: 1.75rem;
+        padding: 0.125rem 0.5rem;
+        font-size: 0.8rem;
+        white-space: nowrap;
+      }
+      #quickChips button {
+        flex: 0 0 auto;
+        height: 1.75rem;
+        padding: 0.125rem 0.5rem;
+        font-size: 0.8rem;
+        white-space: nowrap;
+      }
+      #quickChips button {
+        height: 2.75rem;
+        padding: 0.125rem 0.25rem;
+        font-size: 0.8rem;
+        line-height: 1.2;
+        overflow-wrap: anywhere;
+      }
       html[data-bs-theme="dark"] .favicon { filter: invert(1) hue-rotate(180deg); }
       html[data-bs-theme="dark"] #toggleDarkMode { filter: invert(1) hue-rotate(180deg); }
     </style>
@@ -96,10 +127,17 @@
       </noscript>
       <p class="pt-3">Icon Search. 200+ icon sets with 500,000+ icons.
       </p>
-      <div class="pt-4 text-center m-auto">
-        <img class="favicon" alt="" src="/icon-search/favicon/favicon.svg" width="100" height="100">
+      <div class="d-flex justify-content-center align-items-center flex-wrap">
+        <div class="d-flex flex-column m-1">
+          <button type="button" id="toggleIconDb"
+            class="btn btn-sm btn-outline-secondary m-1">Icon</button>
+          <button type="button" id="toggleEmojiDb"
+            class="btn btn-sm btn-outline-secondary m-1">Emoji</button>
+        </div>
+        <img class="favicon m-1" alt="" src="/icon-search/favicon/favicon.svg" width="100" height="100">
+        <div id="quickChips" style="width: 560px; max-width: 100%"></div>
       </div>
-      <div class="pt-4 d-flex justify-content-center flex-wrap">
+      <div class="pt-3 d-flex justify-content-center flex-wrap">
         <div class="d-flex flex-nowrap m-1">
           <input title="search icons" id="searchText" class="form-control w-auto"
             type="text" placeholder="search icons (try @filled)" autofocus>
@@ -120,7 +158,6 @@
           </button>
         </div>
       </div>
-      <div id="quickChips" class="pt-2 text-center"></div>
       <div class="text-center">
         <div id="noTags" class="text-danger py-1 invisible">Not found</div>
         <div id="result"><div></div></div>
@@ -199,7 +236,8 @@
       </div>
     </main>
     <footer class="pt-4 alert text-center">
-      <div>DB - <a href="https://github.com/marmooo/icon-db">marmooo/icon-db</a>
+      <div>DB - <a href="https://github.com/marmooo/icon-db">marmooo/icon-db</a> /
+        <a href="https://github.com/marmooo/emoji-db">marmooo/emoji-db</a>
       </div>
       <div class="pt-3">
         <a class="px-1" href="/">Home</a>
@@ -212,7 +250,7 @@
     <div class="drop-inline-css
       offcanvas-backdrop fade show
       offcanvas showing hiding
-      btn-sm btn-outline-secondary
+      btn-sm btn-outline-secondary btn-outline-primary active
       d-none" data-bs-backdrop="false" data-bs-scroll="true">
     </div>
     <script type="module" src="index.js"></script>

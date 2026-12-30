@@ -66,17 +66,23 @@ function setIdFromName(name) {
 }
 
 function initCollections() {
-  return fetch(`${iconDB}/collections.json`)
-    .then((response) => response.json())
-    .then((json) => {
+  // Both DBs; a missing emoji DB (before migration) is fine.
+  return Promise.all(iconDBs.map((db) =>
+    fetch(`${db}/collections.json`)
+      .then((response) => response.ok ? response.json() : [])
+      .catch(() => [])
+  )).then((lists) => {
+    for (const json of lists) {
+      if (!Array.isArray(json)) continue;
       json.forEach((iconSet) => {
         const name = iconSet.name;
         collections.set(name, iconSet);
         setIdToName.set(setIdFromName(name), name);
         delete iconSet.name;
       });
-      setCollectionsPanel();
-    });
+    }
+    setCollectionsPanel();
+  });
 }
 
 /** Sanitize tag for URL path (must match build/index.js tagToFilename). */
@@ -211,9 +217,13 @@ function matchesFilter(icon, filterText) {
 
 /** Autocomplete list only — small. */
 function initSearchTags() {
-  return fetch(`${iconDB}/tags.json`)
-    .then((response) => response.json())
-    .then((tags) => {
+  return Promise.all(iconDBs.map((db) =>
+    fetch(`${db}/tags.json`)
+      .then((response) => response.ok ? response.json() : [])
+      .catch(() => [])
+  ))
+    .then((lists) => {
+      const tags = lists.flat();
       // Suggest @set-id for whole-set browse and @style for style
       // browse/filter (@color, @filled, @duotone, @outline, ...)
       const setTags = [...setsMetaById.keys()].map((id) => "@" + id);
@@ -228,32 +238,35 @@ function initSearchTags() {
     });
 }
 
-/** Fetch per-tag index on demand. Cached in tagRefCache. Plain text, one ref per line. */
+/**
+ * Fetch per-tag index on demand, from both DBs.
+ * Cached in tagRefCache. Refs carry their DB: { db, ref }.
+ */
 async function loadTagRefs(tag) {
   if (tagRefCache.has(tag)) return tagRefCache.get(tag);
 
-  // Hot: tags/{tag}.txt
-  const url = `${iconDB}/tags/${tagToFilename(tag)}.txt`;
-  const response = await fetch(url);
-  if (response.ok) {
-    const text = await response.text();
-    const refs = text.split("\n").map((l) => l.trim()).filter(Boolean);
-    tagRefCache.set(tag, refs);
-    return refs;
+  const all = [];
+  for (const db of enabledDBs()) {
+    // Hot: tags/{tag}.txt
+    const url = `${db}/tags/${tagToFilename(tag)}.txt`;
+    const response = await fetch(url).catch(() => null);
+    if (response?.ok) {
+      const text = await response.text();
+      for (const ref of text.split("\n").map((l) => l.trim()).filter(Boolean)) {
+        all.push({ db, ref });
+      }
+      continue;
+    }
+    // Cold: @rare-map → @rare.N.json
+    const part = rareMaps.get(db)?.get(tag);
+    if (part) {
+      const pack = await loadRarePack(db, part);
+      for (const ref of pack[tag] || []) all.push({ db, ref });
+    }
   }
-
-  // Cold: @rare-map → @rare.N.json
-  const part = rareMap.get(tag);
-  if (part) {
-    const pack = await loadRarePack(part);
-    const refs = pack[tag] || [];
-    tagRefCache.set(tag, refs);
-    return refs;
-  }
-
-  console.warn("no tag index for", tag);
-  tagRefCache.set(tag, []);
-  return [];
+  if (!all.length) console.warn("no tag index for", tag);
+  tagRefCache.set(tag, all);
+  return all;
 }
 
 function showIconDetails(selectedImg) {
@@ -490,8 +503,8 @@ function parseRangeChunk(text) {
   }
 }
 
-async function fetchRangeIcons(set, style, from, to) {
-  const url = `${iconDB}/json/${set}/${style}.json`;
+async function fetchRangeIcons(db, set, style, from, to) {
+  const url = `${db}/json/${set}/${style}.json`;
 
   async function bodyBytes(res) {
     return new Uint8Array(await res.arrayBuffer());
@@ -537,7 +550,7 @@ async function fetchRangeIcons(set, style, from, to) {
  * Ref: set/style#byteFrom-byteTo
  */
 async function resolveRefs(refs) {
-  for (const ref of refs) {
+  for (const { db, ref } of refs) {
     const p = parseRef(ref);
     if (!p) {
       console.warn("bad ref", ref);
@@ -546,7 +559,7 @@ async function resolveRefs(refs) {
     const displayName = setIdToName.get(p.set) || p.set;
     let rows = [];
     try {
-      rows = await fetchRangeIcons(p.set, p.style, p.from, p.to);
+      rows = await fetchRangeIcons(db, p.set, p.style, p.from, p.to);
     } catch (e) {
       console.warn("range parse failed", ref, e);
       continue;
@@ -565,18 +578,20 @@ async function resolveRefs(refs) {
 
 /** Load sets.json — lists style / style.N parts and icon counts per set. */
 function initSetsMeta() {
-  return fetch(`${iconDB}/sets.json`)
-    .then((response) => {
-      if (!response.ok) return [];
-      return response.json();
-    })
-    .then((arr) => {
-      if (!Array.isArray(arr)) return;
-      for (const entry of arr) {
-        if (entry && entry.set) setsMetaById.set(entry.set, entry);
-      }
-    })
-    .catch((e) => console.warn("sets.json not loaded", e));
+  return Promise.all(iconDBs.map((db) =>
+    fetch(`${db}/sets.json`)
+      .then((response) => response.ok ? response.json() : [])
+      .then((arr) => {
+        if (!Array.isArray(arr)) return;
+        for (const entry of arr) {
+          if (entry && entry.set) {
+            entry.db = db;
+            setsMetaById.set(entry.set, entry);
+          }
+        }
+      })
+      .catch((e) => console.warn("sets.json not loaded", db, e))
+  ));
 }
 
 /**
@@ -586,31 +601,34 @@ function initSetsMeta() {
 
 /** @rare-map.json: { tag: N } → tags/@rare.N.json */
 function initRareMap() {
-  return fetch(`${iconDB}/tags/@rare-map.json`)
-    .then((response) => {
-      if (!response.ok) return {};
-      return response.json();
-    })
-    .then((obj) => {
-      if (!obj || typeof obj !== "object") return;
-      for (const [tag, n] of Object.entries(obj)) {
-        rareMap.set(tag, Number(n));
-      }
-    })
-    .catch((e) => console.warn("@rare-map.json not loaded", e));
+  return Promise.all(iconDBs.map((db) =>
+    fetch(`${db}/tags/@rare-map.json`)
+      .then((response) => response.ok ? response.json() : {})
+      .then((obj) => {
+        const map = new Map();
+        if (obj && typeof obj === "object") {
+          for (const [tag, n] of Object.entries(obj)) {
+            map.set(tag, Number(n));
+          }
+        }
+        rareMaps.set(db, map);
+      })
+      .catch((e) => console.warn("@rare-map.json not loaded", db, e))
+  ));
 }
 
-async function loadRarePack(part) {
-  if (rarePackCache.has(part)) return rarePackCache.get(part);
-  const url = `${iconDB}/tags/@rare.${part}.json`;
+async function loadRarePack(db, part) {
+  const key = `${db}:${part}`;
+  if (rarePackCache.has(key)) return rarePackCache.get(key);
+  const url = `${db}/tags/@rare.${part}.json`;
   const response = await fetch(url);
   if (!response.ok) {
     console.warn("failed to load rare pack", url, response.status);
-    rarePackCache.set(part, {});
+    rarePackCache.set(key, {});
     return {};
   }
   const obj = await response.json();
-  rarePackCache.set(part, obj);
+  rarePackCache.set(key, obj);
   return obj;
 }
 
@@ -652,7 +670,8 @@ function stylePartsForSet(setId) {
  * No Range header → CDN/gzip can apply; one request per part (≤10MB).
  */
 async function loadFullStyleFile(set, style) {
-  const url = `${iconDB}/json/${set}/${style}.json`;
+  const db = setsMetaById.get(set)?.db ?? iconDBs[0];
+  const url = `${db}/json/${set}/${style}.json`;
   const response = await fetch(url); // full GET, not Range
   if (!response.ok) {
     console.warn("failed to load", url, response.status);
@@ -676,6 +695,8 @@ function setIdFromQuery(tag) {
  * Uses sets.json for color.1 … color.N; never Range.
  */
 async function fetchSetIconsProgressive(setId) {
+  const meta = setsMetaById.get(setId);
+  if (meta?.db && !dbEnabled[meta.db]) return;
   const displayName = setIdToName.get(setId) || setId;
   const parts = stylePartsForSet(setId);
   if (!parts.length) {
@@ -712,6 +733,7 @@ async function fetchStyleIcons(tag) {
     return;
   }
   for (const [setId, meta] of setsMetaById) {
+    if (meta.db && !dbEnabled[meta.db]) continue;
     const displayName = setIdToName.get(setId) || setId;
     for (const style of stylePartsForSet(setId)) {
       if (!styleMatches(style, name)) continue;
@@ -858,8 +880,6 @@ const QUICK_SETS = [
   "lucide",
   "tabler-icons",
   "phosphor-icons",
-  "heroicons",
-  "simple-icons",
   "bootstrap-icons",
 ];
 
@@ -887,7 +907,7 @@ function setQuickChips() {
   }
   const chips = [];
   for (const style of QUICK_STYLES) {
-    chips.push([`@${style}`, styleCounts[style] ?? 0]);
+    chips.push([`@${style}`, styleCounts[style] ?? 0, "style"]);
   }
   for (const setId of QUICK_SETS) {
     const meta = setsMetaById.get(setId);
@@ -896,13 +916,16 @@ function setQuickChips() {
       (a, b) => a + b,
       0,
     );
-    chips.push([`@${setId}`, total]);
+    chips.push([`@${setId}`, total, "set"]);
   }
-  container.replaceChildren(...chips.map(([query, count]) => {
+  container.replaceChildren(...chips.map(([query, count, kind]) => {
     const button = document.createElement("button");
     button.type = "button";
-    button.className = "btn btn-sm btn-outline-secondary m-1";
-    button.textContent = count ? `${query} · ${formatCount(count)}` : query;
+    // Style chips blue, set chips gray
+    button.className = "btn btn-sm " +
+      (kind === "style" ? "btn-outline-primary" : "btn-outline-secondary");
+    button.title = count ? `${count.toLocaleString()} icons` : "";
+    button.textContent = query;
     button.onclick = () => searchQuery(query);
     return button;
   }));
@@ -956,9 +979,42 @@ function setCollectionsTable(arr) {
 }
 
 // --- config ---
-// Point iconDB at your set-based icon database root
-// (must serve collections.json, tags.json, tags/{tag}.txt, json/{set}/{style}.json)
-const iconDB = "/icon-db";
+// Icon sets live in icon-db, emoji sets in emoji-db (path data size);
+// search reads both and merges. Each DB serves collections.json,
+// tags.json, tags/{tag}.txt, json/{set}/{style}.json. A missing
+// emoji DB is tolerated (pre-migration).
+const iconDBs = ["/icon-db", "/emoji-db"];
+
+/** Icon/emoji DB on/off toggles (persisted). Both on = cross search. */
+const dbEnabled = {
+  "/icon-db": localStorage.getItem("dbIcon") !== "0",
+  "/emoji-db": localStorage.getItem("dbEmoji") !== "0",
+};
+
+function enabledDBs() {
+  return iconDBs.filter((db) => dbEnabled[db]);
+}
+
+function setDbToggle(button, db, key) {
+  const sync = () => {
+    button.classList.toggle("active", dbEnabled[db]);
+    button.setAttribute("aria-pressed", String(dbEnabled[db]));
+  };
+  sync();
+  button.onclick = () => {
+    // Keep at least one DB on
+    if (dbEnabled[db] && enabledDBs().length === 1) return;
+    dbEnabled[db] = !dbEnabled[db];
+    localStorage.setItem(key, dbEnabled[db] ? "1" : "0");
+    sync();
+    tagRefCache.clear();
+    const query = document.getElementById("searchText").value;
+    if (query) {
+      prevSearchText = "";
+      searchIcons();
+    }
+  };
+}
 
 const searchParams = new Proxy(new URLSearchParams(location.search), {
   get: (params, prop) => params.get(prop),
@@ -970,11 +1026,11 @@ const collections = new Map();
 const setIdToName = new Map();
 /** @type {Map<string, { set: string, styles: Record<string, number>, order: number|null }>} setId -> meta from sets.json */
 const setsMetaById = new Map();
-/** @type {Map<string, number>} rare tag -> @rare.N part */
-const rareMap = new Map();
-/** @type {Map<number, Record<string, string[]>>} */
+/** @type {Map<string, Map<string, number>>} db -> rare tag -> @rare.N part */
+const rareMaps = new Map();
+/** @type {Map<string, Record<string, string[]>>} "db:part" -> pack */
 const rarePackCache = new Map();
-/** @type {Map<string, string[]>} tag -> refs (on-demand cache) */
+/** @type {Map<string, Array<{db: string, ref: string}>>} tag -> refs */
 const tagRefCache = new Map();
 /** @type {Set<string>} */
 let searchTags = new Set();
@@ -1010,6 +1066,8 @@ Promise.all([
 });
 
 document.getElementById("toggleDarkMode").onclick = toggleDarkMode;
+setDbToggle(document.getElementById("toggleIconDb"), "/icon-db", "dbIcon");
+setDbToggle(document.getElementById("toggleEmojiDb"), "/emoji-db", "dbEmoji");
 document.getElementById("search").onclick = searchIcons;
 document.getElementById("filter").onclick = filterResults;
 document.getElementById("filterText").addEventListener("keydown", (event) => {
