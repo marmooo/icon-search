@@ -53,37 +53,6 @@
         cursor: pointer;
       }
       #details { height:400px; }
-      /* Wrapped chips, counts in title only: 2 rows on desktop,
-         3 on phones; min-height reserved so nothing shifts. */
-      #quickChips {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 0.25rem;
-        min-height: calc(2 * 1.75rem + 0.25rem);
-      }
-      @media (max-width: 576px) {
-        #quickChips { min-height: calc(3 * 1.75rem + 2 * 0.25rem); }
-      }
-      #quickChips button {
-        height: 1.75rem;
-        padding: 0.125rem 0.5rem;
-        font-size: 0.8rem;
-        white-space: nowrap;
-      }
-      #quickChips button {
-        flex: 0 0 auto;
-        height: 1.75rem;
-        padding: 0.125rem 0.5rem;
-        font-size: 0.8rem;
-        white-space: nowrap;
-      }
-      #quickChips button {
-        height: 2.75rem;
-        padding: 0.125rem 0.25rem;
-        font-size: 0.8rem;
-        line-height: 1.2;
-        overflow-wrap: anywhere;
-      }
       html[data-bs-theme="dark"] .favicon { filter: invert(1) hue-rotate(180deg); }
       html[data-bs-theme="dark"] #toggleDarkMode { filter: invert(1) hue-rotate(180deg); }
     </style>
@@ -135,7 +104,7 @@
             class="btn btn-sm btn-outline-secondary m-1">Emoji</button>
         </div>
         <img class="favicon m-1" alt="" src="/icon-search/favicon/favicon.svg" width="100" height="100">
-        <div id="quickChips" style="width: 560px; max-width: 100%"></div>
+        <div id="quickChips" class="d-flex flex-wrap mw-100 gap-1" style="width: 560px;"></div>
       </div>
       <div class="pt-3 d-flex justify-content-center flex-wrap">
         <div class="d-flex flex-nowrap m-1">
